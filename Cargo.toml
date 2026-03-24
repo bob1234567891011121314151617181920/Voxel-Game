@@ -1,0 +1,28 @@
+[package]
+name = "voxel_game_v2"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0"
+winit = { version = "0.30.13", features = ["android-native-activity"] }
+env_logger = "0.11.9"
+wgpu = "29.0.0"
+log = "0.4"
+pollster = "0.4.0"
+cgmath = "0.18"
+bytemuck = { version = "1.24", features = ["derive"] }
+instant = "0.1"
+egui = { path = "C:/Users/yaniv/RustProjects/egui/crates/egui" }
+egui-wgpu = { path = "C:/Users/yaniv/RustProjects/egui/crates/egui-wgpu", features = ["winit"] }
+egui-winit = { path = "C:/Users/yaniv/RustProjects/egui/crates/egui-winit" }
+
+[dependencies.image]
+version = "0.25.10"
+default-features = false
+features = ["png", "jpeg"]
+
+[build-dependencies]
+anyhow = "1.0"
+fs_extra = "1.2"
+glob = "0.3"
