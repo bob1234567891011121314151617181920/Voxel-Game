@@ -51,6 +51,7 @@ struct State {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     is_surface_configured: bool,
+    aspect_ratio: f32,
 
     camera: camera::Camera,
     projection: camera::Projection,
@@ -58,6 +59,7 @@ struct State {
     camera_uniform: CameraUniform,
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
+    camera_frustum: camera::Frustum,
 
     render_pipelines: [wgpu::RenderPipeline; 2],
     
@@ -172,16 +174,33 @@ impl State {
             ] 
         })};
 
-       let camera = camera::Camera::new(
-    (-10.0, 40.0, -10.0),  // position: behind and above the chunks
-    cgmath::Deg(45.0),      // yaw: looking toward +X/+Z
-    cgmath::Deg(-30.0),     // pitch: angled slightly down
-);
-        let projection = camera::Projection::new(config.width, config.height, cgmath::Deg(45.0), 0.1, 100.0);
+        let camera = camera::Camera::new(
+            settings::START_CAMERA_POSITION,
+            cgmath::Deg(settings::START_CAMERA_YAW_DEG),
+            cgmath::Deg(settings::START_CAMERA_PITCH_DEG),
+        );
+        let projection = camera::Projection::new(
+            config.width,
+            config.height,
+            cgmath::Deg(settings::CAMERA_FOVY_DEG),
+            settings::CAMERA_NEAR_DISTANCE,
+            settings::CAMERA_FAR_DISTANCE,
+        );
         let camera_controller = camera::CameraController::new(
             settings::START_CAMERA_SPEED,
             settings::START_CAMERA_SENSITIVITY,
         );
+
+        let aspect_ratio = size.width as f32 / size.height as f32;
+
+        let camera_frustum = camera::Frustum::new(
+            &camera,
+            aspect_ratio,
+            cgmath::Deg(settings::CAMERA_FOVY_DEG),
+            settings::CAMERA_NEAR_DISTANCE,
+            settings::CAMERA_FAR_DISTANCE,
+        );
+        
 
         let mut camera_uniform = CameraUniform::new();
         camera_uniform.update_view_projection(&camera, &projection);
@@ -293,6 +312,7 @@ impl State {
             surface,
             config,
             is_surface_configured: false,
+            aspect_ratio,
 
             camera,
             projection,
@@ -300,6 +320,7 @@ impl State {
             camera_uniform,
             camera_buffer,
             camera_bind_group,
+            camera_frustum,
 
             render_pipelines,
             chunks_manager,
@@ -325,6 +346,7 @@ impl State {
             self.projection.resize(width, height);
             self.config.width = width;
             self.config.height = height;
+            self.aspect_ratio = width as f32 / height as f32;
             self.surface.configure(&self.device, &self.config);
             self.depth_texture = texture::Texture::create_depth_texture(&self.device, &self.config, "Depth Texture");
             self.is_surface_configured = true;
@@ -338,8 +360,24 @@ impl State {
         let factor = 1.0 - (-dt.as_secs_f32() / EMA_FRAMES).exp();
         self.fps = self.fps + (current - self.fps) * factor;
 
+
         self.camera_controller.update_camera(&mut self.camera, dt);
+        self.camera_frustum.update(
+            &self.camera,
+            self.aspect_ratio,
+            cgmath::Deg(settings::CAMERA_FOVY_DEG),
+            settings::CAMERA_NEAR_DISTANCE,
+            settings::CAMERA_FAR_DISTANCE,
+        );
         self.camera_uniform.update_view_projection(&self.camera, &self.projection);
+
+
+        self.chunks_manager.update(
+            &self.device,
+            &self.camera,
+            &self.camera_frustum,
+        );
+
         self.queue.write_buffer(
             &self.camera_buffer, 
             0, 
@@ -419,7 +457,11 @@ impl State {
                 render_pass.set_pipeline(&self.render_pipelines[1]);
             }
 
-            self.chunks_manager.render(&self.device, &mut render_pass, &self.camera_bind_group, &self.diffuse_bind_group);
+            self.chunks_manager.render(
+                &mut render_pass, 
+                &self.camera_bind_group, 
+                &self.diffuse_bind_group, 
+            );
         }
 
         self.egui_ui(&mut encoder, &view);
@@ -437,6 +479,12 @@ impl State {
         let p = self.camera.position;
         let camera_position_text = format!("camera position: X: {:.2}, Y: {:.2}, Z: {:.2}", p.x, p.y, p.z);
 
+        let cp = self.chunks_manager.current_chunk;
+        let camera_chunk_position_text = format!("camera position: X: {:}, Y: {:}, Z: {:}", cp.x, cp.y, cp.z);
+
+        let cr = self.chunks_manager.get_chunks_rendered();
+        let chunks_rendered_text = format!("chunks rendered: {:}", cr);
+
         egui::Window::new("🛠 Debug Info")
         .resizable(false)
         .collapsible(true)
@@ -447,8 +495,8 @@ impl State {
             ui.label(egui::RichText::new("Performance").strong().underline());
             
             egui::Grid::new("debug_stats_grid")
-                .num_columns(2)
-                .spacing([10.0, 4.0])
+                .num_columns(4)
+                .spacing([5.0, 4.0])
                 .show(ui, |ui| {
                     ui.label("FPS:");
                     ui.monospace(fps_text);
@@ -456,6 +504,14 @@ impl State {
 
                     ui.label("Pos:");
                     ui.monospace(camera_position_text);
+                    ui.end_row();
+
+                    ui.label("Chunk pos:");
+                    ui.monospace(camera_chunk_position_text);
+                    ui.end_row();
+
+                    ui.label("Chunks rendered");
+                    ui.monospace(chunks_rendered_text);
                     ui.end_row();
                 });
 
